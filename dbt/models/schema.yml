@@ -1,0 +1,63 @@
+version: 2
+
+models:
+  - name: stg_world_bank_observations
+    description: Очищенные наблюдения текущего зафиксированного API-пакета.
+
+  - name: ods_world_development_indicators
+    description: Текущее типизированное состояние показателей World Bank.
+    columns:
+      - name: record_key
+        description: Хеш бизнес-ключа entity_id, indicator_code, year.
+        data_tests: [not_null, unique]
+      - name: entity_id
+        data_tests: [not_null]
+      - name: indicator_code
+        data_tests:
+          - not_null
+          - accepted_values:
+              values:
+                - NY.GDP.MKTP.PP.KD
+                - NY.GDP.PCAP.PP.KD
+                - SP.POP.TOTL
+                - SP.POP.0014.TO.ZS
+                - SP.POP.1564.TO.ZS
+                - SP.POP.65UP.TO.ZS
+                - SI.POV.DDAY
+                - SI.POV.GINI
+                - SP.DYN.LE00.IN
+                - SH.DYN.MORT
+                - NV.AGR.TOTL.ZS
+                - EG.ELC.ACCS.ZS
+                - EG.ELC.RNEW.ZS
+      - name: year
+        data_tests: [not_null]
+      - name: value
+        data_tests: [not_null]
+      - name: row_hash
+        data_tests: [not_null]
+
+  - name: world_development_indicator_history
+    description: SCD2-история изменений значений наблюдений.
+    columns:
+      - name: version_key
+        data_tests: [not_null, unique]
+      - name: record_key
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: is_current
+        data_tests: [not_null]
+
+  - name: post_soviet_development
+    description: Одна строка на страну бывшего СССР и год для аналитики и BI.
+    columns:
+      - name: entity_iso3_code
+        data_tests: [not_null]
+      - name: entity_name
+        data_tests: [not_null]
+      - name: year
+        data_tests: [not_null]
+      - name: year_date
+        data_tests: [not_null]
+

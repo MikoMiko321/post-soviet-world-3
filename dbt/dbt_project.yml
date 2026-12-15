@@ -1,0 +1,27 @@
+name: post_soviet_world_3
+version: "1.0.0"
+config-version: 2
+profile: post_soviet_world
+
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  post_soviet_world_3:
+    staging:
+      +schema: stg
+      +materialized: view
+    ods:
+      +schema: ods
+    dds:
+      +schema: dds
+      +materialized: view
+    dm:
+      +schema: dm
+      +materialized: table
+      +post-hook:
+        - "grant usage on schema {{ this.schema }} to bi_reader"
+        - "grant select on {{ this }} to bi_reader"

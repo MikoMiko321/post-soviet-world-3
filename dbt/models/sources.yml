@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: world_bank_raw
+    schema: stg
+    description: Зафиксированные страницы ответов World Bank API.
+    tables:
+      - name: world_bank_raw_pages
+        columns:
+          - name: batch_id
+            data_tests: [not_null]
+          - name: indicator_code
+            data_tests: [not_null]
+          - name: payload
+            data_tests: [not_null]

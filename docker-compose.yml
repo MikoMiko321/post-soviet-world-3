@@ -1,0 +1,159 @@
+name: post_soviet_world_3
+
+x-airflow: &airflow
+  image: post-soviet-world-3-airflow-dbt:2.11.0
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?Create .env}@airflow-db/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__CORE__FERNET_KEY: ""
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    POSTGRES_DB: ${POSTGRES_DB}
+    WB_API_BASE_URL: ${WB_API_BASE_URL}
+    DBT_PROFILES_DIR: /app/dbt
+    DBT_TARGET_PATH: /var/dbt/target
+    DBT_LOG_PATH: /var/dbt/logs
+    PYTHONPATH: /app
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - ./dbt:/app/dbt:ro
+    - ./scripts:/app/scripts:ro
+    - ./src:/app/src:ro
+    - ./sql:/app/sql:ro
+    - airflow_logs:/opt/airflow/logs
+    - dbt_target:/var/dbt/target
+    - dbt_logs:/var/dbt/logs
+
+x-airflow-ready: &airflow-ready
+  airflow-init:
+    condition: service_completed_successfully
+  postgres:
+    condition: service_healthy
+
+x-superset: &superset
+  build: ./superset
+  image: post-soviet-world-3-superset:6.0.0
+  environment: &superset-env
+    SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+    SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+    SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME}
+    SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL}
+    SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+    POSTGRES_DB: ${POSTGRES_DB}
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  volumes:
+    - ./superset:/app/pythonpath:ro
+    - ./scripts:/app/course_scripts:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:15
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  airflow-db:
+    image: postgres:15
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AIRFLOW_DB_PORT:-15433}:5432"
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  airflow-init:
+    <<: *airflow
+    build: .
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    command: ["bash", "-c", "python /app/scripts/configure_airflow.py"]
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  airflow-webserver:
+    <<: *airflow
+    command: webserver
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-18080}:8080"
+    depends_on: *airflow-ready
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 25
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    depends_on: *airflow-ready
+
+  tools:
+    <<: *airflow
+    profiles: ["tools"]
+    entrypoint: []
+    command: ["dbt", "--version"]
+    working_dir: /app/dbt
+    environment:
+      <<: *airflow-env
+      PATH: /opt/dbt-venv/bin:/home/airflow/.local/bin:/usr/local/bin:/usr/bin:/bin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  superset:
+    <<: *superset
+    ports:
+      - "127.0.0.1:${SUPERSET_PORT:-13000}:8088"
+
+  superset-init:
+    <<: *superset
+    profiles: ["tools"]
+    command: ["python", "/app/pythonpath/init_superset.py"]
+
+volumes:
+  postgres_data:
+  airflow_metadata:
+  airflow_logs:
+  dbt_target:
+  dbt_logs:
+
